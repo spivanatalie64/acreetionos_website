@@ -1,0 +1,5 @@
+{
+  "subject": "Daily AcreetionOS Update -- November 30, 2026",
+  "date_display": "November 30, 2026",
+  "body": "Daily AcreetionOS Update - November 30, 2026\n\nDevelopment updates this week have focused on refining the core package management and expanding hardware support. The team removed the IgnorePkg directive from pacman.conf across both the main and xlibre repositories,"
+}

@@ -1,0 +1,5 @@
+{
+  "subject": "Daily AcreetionOS Update -- December 03, 2026",
+  "date_display": "December 03, 2026",
+  "body": "Daily AcreetionOS Update - December 03, 2026\n\nDevelopment Updates: It has been a productive Wednesday across the AcreetionOS repositories, with the biggest news being that wifi-connection has been recreated from scratch in C. The utility was also missing from the package lists, so it has now been added to both the acreetionos and acreetionos-x"
+}

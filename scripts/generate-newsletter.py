@@ -23,7 +23,7 @@ from datetime import date
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate
 from urllib.request import Request, urlopen
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 WORKER_URL = os.environ.get("WORKER_URL", "https://acreetionos.org/api")
 NEWSLETTER_DIR = os.environ.get("NEWSLETTER_DIR", "newsletters")
@@ -69,8 +69,24 @@ def fetch_json(url, data=None, timeout=None, headers=None):
     try:
         with urlopen(req, timeout=timeout or REQUEST_TIMEOUT) as resp:
             return json.loads(resp.read())
+    except HTTPError as e:
+        # The Worker puts the per-provider failure reasons in the JSON
+        # body's "detail" field (e.g. "openrouter: HTTP 429 | workers-ai:
+        # ... | groq: no key"). Surface it in the log and in the raised
+        # error — a bare "502 Bad Gateway" hides which providers failed.
+        detail = ""
+        try:
+            body = json.loads(e.read())
+            detail = body.get("detail") or body.get("error") or ""
+        except Exception:
+            detail = ""
+        msg = f"HTTP {e.code} {e.reason}"
+        if detail:
+            msg += f" — Worker detail: {detail}"
+        print(f"  HTTP error: {msg}", file=sys.stderr)
+        raise RuntimeError(msg) from e
     except URLError as e:
-        print(f"  HTTP error: {e.status} {e.reason}", file=sys.stderr)
+        print(f"  Request failed: {e.reason}", file=sys.stderr)
         raise
     except Exception as e:
         print(f"  Request failed: {e}", file=sys.stderr)

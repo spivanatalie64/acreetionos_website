@@ -7,7 +7,8 @@ saves structured JSON to newsletters/ directory, and emails all subscribers.
 Environment variables:
   EMAIL_ADDRESS      — Gmail address to send FROM (e.g. developers@acreetionos.org)
   EMAIL_APP_PASSWORD — Gmail App Password for the above account
-  ADMIN_KEY          — SECRET_SAUCE admin key for Worker API
+  ADMIN_KEY          — SECRET_SAUCE admin key for Worker API (optional; without
+                       it the AI call goes to /api/news/ai instead of /api/chat)
   WORKER_URL         — Base URL for Worker API (default: https://acreetionos.org/api)
   NEWSLETTER_DIR     — Directory for newsletter JSON files (default: newsletters)
 """
@@ -240,13 +241,28 @@ def generate_newsletter(date_str, date_display, filename):
         f"Start with a subject line like 'Daily AcreetionOS Update - {date_display}'."
     )
 
+    # Which AI route to call.
+    # With ADMIN_KEY we are the trusted producer on /api/chat: no browser
+    # budget, no cache, max_tokens honoured up to 4096.
+    # Without a key the Worker treats us as browser traffic — /api/chat caps
+    # max_tokens at 1024 and charges the per-IP daily AI budget, which is how
+    # a 9-paragraph issue comes back cut off. /api/news/ai is the newsletter
+    # article route: same provider chain, 4096 cap, no key needed. Use it
+    # instead of shipping a truncated issue (issue #4: this repo has no
+    # secrets, so the key is always empty in CI here).
+    if ADMIN_KEY:
+        ai_endpoint = f"{WORKER_URL}/chat"
+        ai_headers = {"X-Admin-Key": ADMIN_KEY}
+    else:
+        ai_endpoint = f"{WORKER_URL}/news/ai"
+        ai_headers = {}
+        print("  ADMIN_KEY not set — using /api/news/ai (4096 cap) instead of /api/chat")
+
     content = None
     for attempt in range(3):
         try:
-            # Same AI endpoint as the wiki (/api/chat) — server-to-server
-            # calls authenticate with X-Admin-Key and skip reCAPTCHA.
             ai_response = fetch_json(
-                f"{WORKER_URL}/chat",
+                ai_endpoint,
                 data=json.dumps({
                     "messages": [
                         {"role": "system", "content": system_prompt},
@@ -255,7 +271,7 @@ def generate_newsletter(date_str, date_display, filename):
                     "max_tokens": 4096,
                 }).encode(),
                 timeout=180,
-                headers={"X-Admin-Key": ADMIN_KEY},
+                headers=ai_headers,
             )
             content = (
                 ai_response.get("content", "")
@@ -297,7 +313,10 @@ def generate_newsletter(date_str, date_display, filename):
 def send_to_subscribers(newsletter):
     """Email the newsletter to all subscribers. Only runs when SEND_EMAIL=1."""
     if not (EMAIL_ADDRESS and EMAIL_PASSWORD):
-        print("EMAIL_ADDRESS/EMAIL_APP_PASSWORD not set — skipping email delivery. Set these in environment to send.")
+        # This repo has no Actions secrets (issue #4): mail is off until
+        # EMAIL_ADDRESS + EMAIL_APP_PASSWORD are set. Say which ones, not
+        # just that something is missing.
+        print("secrets.EMAIL_ADDRESS / secrets.EMAIL_APP_PASSWORD not set — skipping email delivery.")
         return False
     content = newsletter.get("body", "")
     print("Fetching subscribers...")
@@ -331,7 +350,7 @@ def post_to_discord(newsletter):
     """
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
     if not webhook:
-        print("No DISCORD_WEBHOOK_URL — skipping Discord push", file=sys.stderr)
+        print("secrets.DISCORD_WEBHOOK_URL not set — skipping Discord push", file=sys.stderr)
         return
     subject = newsletter.get("subject", "AcreetionOS Update")
     body = newsletter.get("body", "")
